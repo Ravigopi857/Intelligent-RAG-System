@@ -1,0 +1,44 @@
+# Core LangChain, Groq & Google Embeddings
+groq>=0.11.0
+langchain-groq>=0.2.0
+google-genai>=1.0.0
+langchain-google-genai>=2.0.8
+langchain-core>=0.3.20
+langchain-community>=0.3.10
+langchain-text-splitters>=0.3.2
+
+# Vector Database
+qdrant-client>=1.12.1
+langchain-qdrant>=0.2.0
+
+# Keyword & Hybrid Search
+rank-bm25>=0.2.2
+
+# Reranking & Cross-Encoders
+sentence-transformers>=3.3.1
+torch>=2.2.0
+
+# Document Ingestion & Chunking
+pymupdf>=1.24.14
+tiktoken>=0.8.0
+
+# Data, Schema & Evaluation
+ragas>=0.2.6
+ranx>=0.3.21
+pandas>=2.2.3
+pydantic>=2.10.2
+
+# Observability & Tracing
+langsmith>=0.2.0
+python-dotenv>=1.0.1
+tqdm>=4.67.1
+
+# User Interface & Visualization
+streamlit>=1.41.0
+altair>=5.4.0
+
+# Database & Authentication
+pymongo>=4.9.0
+bcrypt>=4.2.0
+pyjwt>=2.9.0
+

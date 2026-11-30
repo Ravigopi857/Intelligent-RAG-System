@@ -1,0 +1,2 @@
+config,hit_rate,recall,mrr,ndcg,complete,context_precision,context_recall,refusal_accuracy,avg_seconds_per_query,total_seconds
+baseline,1.0,1.0,1.0,1.0,1.0,0.25,1.0,1.0,19.228,38.46

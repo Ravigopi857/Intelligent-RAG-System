@@ -1,0 +1,48 @@
+# Virtual Environment
+.venv/
+venv/
+ENV/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Environment Variables & Secrets
+.env
+*.env
+!.env.example
+
+# Vector Storage & Databases
+data/qdrant_storage/
+*.sqlite
+*.db
+
+# Data caches & downloaded datasets
+data/.ir_datasets/
+data/.matplotlib/
+data/uploads/
+
+# Processed data (keep .gitkeep)
+data/processed/ingestion_manifest.json
+
+# Experiments & Caching
+experiments/steps.json
+experiments/answers.jsonl
+
+# Logs & System
+*.log
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo

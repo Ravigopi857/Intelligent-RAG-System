@@ -1,0 +1,17 @@
+[
+  {
+    "config": "baseline",
+    "questions_count": 2,
+    "total_seconds": 38.46,
+    "avg_seconds_per_query": 19.228,
+    "hit_rate": 1.0,
+    "recall": 1.0,
+    "mrr": 1.0,
+    "ndcg": 1.0,
+    "complete": 1.0,
+    "refusal_accuracy": 1.0,
+    "total_unanswerable": 0,
+    "context_precision": 0.25,
+    "context_recall": 1.0
+  }
+]

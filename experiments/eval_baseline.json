@@ -1,0 +1,47 @@
+{
+  "summary": {
+    "config": "baseline",
+    "questions_count": 2,
+    "total_seconds": 38.46,
+    "avg_seconds_per_query": 19.228,
+    "hit_rate": 1.0,
+    "recall": 1.0,
+    "mrr": 1.0,
+    "ndcg": 1.0,
+    "complete": 1.0,
+    "refusal_accuracy": 1.0,
+    "total_unanswerable": 0,
+    "context_precision": 0.25,
+    "context_recall": 1.0
+  },
+  "questions": [
+    {
+      "id": "q01",
+      "type": "factual",
+      "question": "How many days of paid annual leave are full-time employees entitled to per calendar year?",
+      "answer": "All full-time employees are entitled to 24 days of paid annual leave per calendar year [1].",
+      "retrieved_ids": [
+        "company-hr-policy-p1-c0",
+        "company-hr-policy-p1-c3",
+        "company-hr-policy-p1-c1",
+        "company-hr-policy-p1-c2"
+      ],
+      "seconds": 24.839,
+      "should_refuse": false
+    },
+    {
+      "id": "q02",
+      "type": "factual",
+      "question": "What is the maximum daily reimbursement limit for meals during domestic business travel in Tier-1 cities?",
+      "answer": "During domestic business travel, the maximum daily reimbursement limit for meals in Tier-1 cities (Mumbai, Delhi, Bangalore, Hyderabad, Chennai, Kolkata) is Rs 1,500 per day [1].",
+      "retrieved_ids": [
+        "company-hr-policy-p1-c1",
+        "company-hr-policy-p1-c2",
+        "company-hr-policy-p1-c3",
+        "onboarding-guide-p1-c2"
+      ],
+      "seconds": 13.617,
+      "should_refuse": false
+    }
+  ]
+}

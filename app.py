@@ -1,0 +1,370 @@
+"""
+Enterprise Knowledge Intelligence Application.
+Features:
+- Collapsible left sidebar with human-written heading and role-based navigation
+- Light/Dark theme switching, Print support, and Safe Clear Cache controls
+- Role-Based Access Control (Admin, User, Viewer)
+- JWT Session Authentication & bcrypt security
+- Knowledge Assistant with live progress stages & newest-first conversations
+- Knowledge Base Management with Document Permissions & Multi-doc Retrieval
+- User-specific Chat History (newest first)
+- Benchmark Leaderboard & Administration
+"""
+
+import html
+import logging
+from pathlib import Path
+import time
+from typing import Optional
+
+import pandas as pd
+import streamlit as st
+import streamlit.components.v1 as components
+
+from src.auth.database import initialize_db
+from src.auth.security import decode_token
+from src.auth.service import (
+    get_user_by_id,
+    get_user_chat_history,
+    login_user,
+    logout_user,
+    signup_user,
+)
+from src.config import LADDER
+from src.search import clear_search_caches, get_chunk, init_chunk_cache
+from src.ui.styles import inject_styles, role_badge
+from src.ui.views_admin import render_admin_view
+from src.ui.views_chat import render_chat_view
+from src.ui.views_docs import render_docs_view
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Page Config & Startup Pre-warming
+# ---------------------------------------------------------------------------
+
+st.set_page_config(
+    page_title="Company Knowledge Portal",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+if "theme" not in st.session_state:
+    st.session_state["theme"] = "dark"
+
+inject_styles(st.session_state["theme"])
+
+
+@st.cache_resource(show_spinner=False)
+def _warm_resources() -> bool:
+    """Pre-warm DB indexes and document chunk cache once per server process."""
+    try:
+        initialize_db()
+    except Exception as exc:
+        logger.error("DB init warning on startup: %s", exc)
+    try:
+        init_chunk_cache()
+    except Exception as exc:
+        logger.warning("Chunk cache warm warning: %s", exc)
+    return True
+
+
+_warm_resources()
+
+
+# ---------------------------------------------------------------------------
+# Auth State Helpers
+# ---------------------------------------------------------------------------
+
+def get_current_user() -> Optional[dict]:
+    token = st.session_state.get("token")
+    if not token:
+        return None
+    payload = decode_token(token)
+    if not payload:
+        st.session_state.pop("token", None)
+        st.session_state.pop("user", None)
+        return None
+    user = st.session_state.get("user")
+    if not user:
+        try:
+            user = get_user_by_id(payload["sub"])
+            st.session_state["user"] = user
+        except ConnectionError:
+            return None
+    return user
+
+
+# ---------------------------------------------------------------------------
+# Top-Right Utility Controls (Theme, Print, Clear Cache)
+# ---------------------------------------------------------------------------
+
+def _render_top_toolbar() -> None:
+    """Render clean enterprise controls in the top-right corner."""
+    _, col_theme, col_print, col_cache = st.columns([6.5, 1.3, 1.0, 1.4])
+
+    with col_theme:
+        is_dark = st.session_state["theme"] == "dark"
+        label = "Light Theme" if is_dark else "Dark Theme"
+        if st.button(label, key="btn_theme", type="secondary", use_container_width=True):
+            st.session_state["theme"] = "light" if is_dark else "dark"
+            st.rerun()
+
+    with col_print:
+        if st.button("Print", key="btn_print", type="secondary", use_container_width=True):
+            components.html("<script>window.parent.print();</script>", height=0)
+
+    with col_cache:
+        if st.button("Clear Cache", key="btn_clear_cache", type="secondary", use_container_width=True):
+            st.session_state["confirm_clear_cache"] = True
+
+    if st.session_state.get("confirm_clear_cache"):
+        st.warning("Clear cached embeddings and reload local document index?")
+        c1, c2, _ = st.columns([1.2, 1, 5])
+        with c1:
+            if st.button("Confirm Clear", key="btn_confirm_cache"):
+                st.cache_data.clear()
+                clear_search_caches()
+                st.session_state.pop("confirm_clear_cache", None)
+                st.success("Search and application caches cleared.")
+                st.rerun()
+        with c2:
+            if st.button("Cancel", key="btn_cancel_cache", type="secondary"):
+                st.session_state.pop("confirm_clear_cache", None)
+                st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# Authentication Page (Login / Signup)
+# ---------------------------------------------------------------------------
+
+def render_auth_page() -> None:
+    _, col2, _ = st.columns([1, 2, 1])
+    with col2:
+        st.markdown(
+            """
+            <div style="text-align: center; margin-top: 2rem; margin-bottom: 1.75rem;">
+                <h1 style="font-size: 2rem; margin-bottom: 0.35rem;">Company Knowledge Portal</h1>
+                <p style="color: #94A3B8; font-size: 0.95rem;">
+                    Sign in to search company handbooks, standards, and uploaded documents
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        tab_login, tab_signup = st.tabs(["Sign In", "Create Account"])
+
+        with tab_login:
+            st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
+            with st.form("login_form"):
+                login_email = st.text_input("Work Email", placeholder="name@company.com")
+                login_pwd = st.text_input("Password", type="password")
+                login_submit = st.form_submit_button("Sign In", type="primary", use_container_width=True)
+
+            if login_submit:
+                if not login_email or not login_pwd:
+                    st.error("Please enter both email and password.")
+                else:
+                    try:
+                        user, token = login_user(login_email, login_pwd)
+                        st.session_state["token"] = token
+                        st.session_state["user"] = user
+                        st.success(f"Signed in as {user['username']}.")
+                        time.sleep(0.2)
+                        st.rerun()
+                    except ValueError as err:
+                        st.error(str(err))
+                    except ConnectionError as err:
+                        st.error(str(err))
+                    except Exception:
+                        st.error("Sign in failed due to a temporary service issue. Please try again.")
+
+        with tab_signup:
+            st.markdown("<div style='height:0.5rem;'></div>", unsafe_allow_html=True)
+            st.caption("New accounts are created with standard User permissions.")
+            with st.form("signup_form"):
+                su_user = st.text_input("Username", placeholder="johndoe")
+                su_email = st.text_input("Email", placeholder="john@company.com")
+                su_pwd = st.text_input("Password (min 8 characters)", type="password")
+                su_pwd2 = st.text_input("Confirm Password", type="password")
+                su_submit = st.form_submit_button("Create Account", type="primary", use_container_width=True)
+
+            if su_submit:
+                if not su_user or not su_email or not su_pwd:
+                    st.error("All fields are required.")
+                elif su_pwd != su_pwd2:
+                    st.error("Passwords do not match.")
+                elif len(su_pwd) < 8:
+                    st.error("Password must be at least 8 characters.")
+                else:
+                    try:
+                        signup_user(su_user, su_email, su_pwd)
+                        st.success("Account created successfully. You can now sign in.")
+                    except ValueError as err:
+                        st.error(str(err))
+                    except ConnectionError as err:
+                        st.error(str(err))
+                    except Exception:
+                        st.error("Account creation failed due to a temporary service issue. Please try again.")
+
+
+# ---------------------------------------------------------------------------
+# History View (Newest First)
+# ---------------------------------------------------------------------------
+
+def render_history_view(user: dict) -> None:
+    st.markdown("## Chat History")
+    st.caption("Your recent questions and grounded responses, ordered newest first.")
+    st.markdown("---")
+
+    try:
+        history = get_user_chat_history(user["user_id"], limit=50)
+    except ConnectionError as exc:
+        st.error(str(exc))
+        return
+    except Exception:
+        st.error("Unable to load chat history at the moment.")
+        return
+
+    if not history:
+        st.info("No query history recorded yet.")
+        return
+
+    for item in history:
+        created = str(item.get("created_at", ""))[:19]
+        config = item.get("config", "baseline")
+        latency = item.get("latency_seconds", 0.0)
+        q_preview = item.get("question", "")
+        if len(q_preview) > 90:
+            q_preview = q_preview[:90] + "..."
+
+        with st.expander(f"{q_preview}  ({created})", expanded=False):
+            st.markdown(f"**Strategy:** `{config}` · **Latency:** `{latency:.2f}s`")
+            st.markdown(
+                f'<div class="answer-card-standalone">{html.escape(item.get("answer", ""))}</div>',
+                unsafe_allow_html=True,
+            )
+
+            chunk_ids = item.get("chunk_ids", [])
+            if chunk_ids:
+                st.markdown(f"**Cited Chunks ({len(chunk_ids)}):**")
+                for i, cid in enumerate(chunk_ids, 1):
+                    chunk = get_chunk(cid)
+                    if chunk:
+                        meta = chunk.metadata or {}
+                        st.caption(f"[{i}] {meta.get('source', cid)} · Page {meta.get('page', 1)}")
+
+
+# ---------------------------------------------------------------------------
+# Benchmark Leaderboard View
+# ---------------------------------------------------------------------------
+
+def render_benchmark_view(user: dict) -> None:
+    st.markdown("## Benchmark Leaderboard")
+    st.caption("Evaluation metrics across all six retrieval configurations.")
+    st.markdown("---")
+
+    col1, col2, _ = st.columns([2, 2, 4])
+    with col1:
+        run_smoke = st.button("Run Smoke Benchmark (2 Questions)")
+    with col2:
+        run_full = st.button("Run Full Benchmark (40 Questions)")
+
+    if run_smoke or run_full:
+        limit = 2 if run_smoke else None
+        st.info(f"Running evaluation on {'2 smoke questions' if limit else 'all 40 dataset questions'}...")
+        with st.spinner("Evaluation in progress..."):
+            try:
+                from run_ladder import run_benchmark
+                run_benchmark(LADDER, limit=limit, resume=False)
+                st.success("Benchmark completed.")
+            except Exception as exc:
+                st.error(f"Benchmark error: {exc}")
+
+    results_file = Path("experiments/ladder_results.csv")
+    if results_file.exists():
+        df_bench = pd.read_csv(results_file)
+        st.markdown("### Configuration Comparison")
+        st.dataframe(df_bench, use_container_width=True, hide_index=True)
+
+        chart_c1, chart_c2 = st.columns(2)
+        with chart_c1:
+            st.markdown("**Hit Rate & Completeness**")
+            if "complete" in df_bench.columns and "hit_rate" in df_bench.columns:
+                st.bar_chart(df_bench.set_index("config")[["hit_rate", "complete"]])
+        with chart_c2:
+            st.markdown("**MRR & NDCG**")
+            if "mrr" in df_bench.columns and "ndcg" in df_bench.columns:
+                st.bar_chart(df_bench.set_index("config")[["mrr", "ndcg"]])
+    else:
+        st.info("No benchmark results found yet. Run a smoke or full benchmark above to generate metrics.")
+
+
+# ---------------------------------------------------------------------------
+# Main App Router
+# ---------------------------------------------------------------------------
+
+def main() -> None:
+    current_user = get_current_user()
+
+    if not current_user:
+        _render_top_toolbar()
+        render_auth_page()
+        return
+
+    with st.sidebar:
+        st.markdown(
+            """
+            <div class="brand-header">
+                <div class="brand-title">Company Knowledge Portal</div>
+                <div class="brand-subtitle">Internal Documents & Search</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        st.markdown(
+            f"""
+            <div class="user-card">
+                <div style="font-weight: 600; font-size: 0.92rem;">{html.escape(current_user['username'])}</div>
+                <div style="font-size: 0.76rem; opacity: 0.8; margin-bottom: 0.45rem;">{html.escape(current_user.get('email', ''))}</div>
+                {role_badge(current_user['role'])}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        role = current_user["role"]
+        nav_options = ["Knowledge Assistant", "Knowledge Base", "Chat History"]
+        if role in ("Admin", "User"):
+            nav_options.append("Benchmark Leaderboard")
+        if role == "Admin":
+            nav_options.append("Administration")
+
+        selected_nav = st.radio("Navigation", nav_options, key="sidebar_nav")
+
+        st.markdown("---")
+        if st.button("Sign Out", type="secondary", use_container_width=True):
+            logout_user(current_user["user_id"])
+            st.session_state.pop("token", None)
+            st.session_state.pop("user", None)
+            st.session_state.pop("chat_turns", None)
+            st.rerun()
+
+    _render_top_toolbar()
+
+    if selected_nav == "Knowledge Assistant":
+        render_chat_view(current_user)
+    elif selected_nav == "Knowledge Base":
+        render_docs_view(current_user)
+    elif selected_nav == "Chat History":
+        render_history_view(current_user)
+    elif selected_nav == "Benchmark Leaderboard":
+        render_benchmark_view(current_user)
+    elif selected_nav == "Administration":
+        render_admin_view(current_user)
+
+
+if __name__ == "__main__":
+    main()
