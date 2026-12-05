@@ -30,12 +30,17 @@ _VIEWER_CONFIGS = ["Baseline (Vector)", "Hybrid + Reranker"]
 
 def render_chat_view(user: dict) -> None:
     """Render the Knowledge Assistant interface with newest conversations first."""
-    st.markdown("## Knowledge Assistant")
     st.markdown(
-        f"Signed in as **{html.escape(user['username'])}** {role_badge(user['role'])}",
+        f"""
+        <div class="page-header">
+            <h1 class="page-title">Knowledge Assistant</h1>
+            <div class="page-subtitle">
+                Signed in as <strong>{html.escape(user['username'])}</strong> &nbsp;{role_badge(user['role'])}
+            </div>
+        </div>
+        """,
         unsafe_allow_html=True,
     )
-    st.markdown("---")
 
     role = user["role"]
     available_configs = _VIEWER_CONFIGS if role == "Viewer" else list(_CONFIG_MAP.keys())
@@ -133,7 +138,10 @@ def render_chat_view(user: dict) -> None:
 
     # Render newest turns first
     if not st.session_state.chat_turns:
-        st.info("Enter a question above to search across your accessible documents.")
+        st.markdown(
+            '<div class="empty-state">Enter a question above to search across your accessible company documents and uploaded files.</div>',
+            unsafe_allow_html=True,
+        )
         return
 
     for turn in st.session_state.chat_turns:

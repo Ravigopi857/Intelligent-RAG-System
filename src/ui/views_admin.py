@@ -21,7 +21,15 @@ def render_admin_view(user: dict) -> None:
         st.error("Access denied. Administrator privileges required.")
         return
 
-    st.markdown("## Administration")
+    st.markdown(
+        """
+        <div class="page-header">
+            <h1 class="page-title">Administration</h1>
+            <div class="page-subtitle">Manage user roles, review audit logs, and monitor system health.</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
     tab_users, tab_audit, tab_status = st.tabs(["User Management", "Audit Logs", "System Status"])
 
     with tab_users:

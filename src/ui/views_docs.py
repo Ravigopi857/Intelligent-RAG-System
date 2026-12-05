@@ -41,7 +41,15 @@ def _sanitize_doc_id(filename: str, user_id: str) -> str:
 
 def render_docs_view(user: dict) -> None:
     """Render the Knowledge Base document management page."""
-    st.markdown("## Knowledge Base")
+    st.markdown(
+        """
+        <div class="page-header">
+            <h1 class="page-title">Knowledge Base</h1>
+            <div class="page-subtitle">Browse indexed documents, manage access, and upload PDF or TXT files.</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
     role = user["role"]
     user_id = user["user_id"]
 
@@ -66,11 +74,13 @@ def render_docs_view(user: dict) -> None:
             col1, col2 = st.columns([5, 1])
             with col1:
                 st.markdown(
-                    f"**{doc.get('display_name', doc_id)}** {vis_badge}",
+                    f"""
+                    <div class="doc-row-card">
+                        <div class="doc-title">{doc.get('display_name', doc_id)} &nbsp;{vis_badge}</div>
+                        <div class="doc-meta">ID: {doc_id} · Chunks: {doc.get('chunk_count', 0)} · Origin: {owner_label}</div>
+                    </div>
+                    """,
                     unsafe_allow_html=True,
-                )
-                st.caption(
-                    f"ID: {doc_id} · Chunks: {doc.get('chunk_count', 0)} · Origin: {owner_label}"
                 )
             with col2:
                 # Admin can delete ANY document (including older/shared ones).

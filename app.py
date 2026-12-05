@@ -100,36 +100,51 @@ def get_current_user() -> Optional[dict]:
 # ---------------------------------------------------------------------------
 
 def _render_top_toolbar() -> None:
-    """Render clean enterprise controls in the top-right corner."""
-    _, col_theme, col_print, col_cache = st.columns([6.5, 1.3, 1.0, 1.4])
+    """Render a compact top-right three-dot menu (Appearance, Cache, Print)."""
+    _, col_menu = st.columns([11, 1])
 
-    with col_theme:
+    with col_menu:
         is_dark = st.session_state["theme"] == "dark"
-        label = "Light Theme" if is_dark else "Dark Theme"
-        if st.button(label, key="btn_theme", type="secondary", use_container_width=True):
-            st.session_state["theme"] = "light" if is_dark else "dark"
-            st.rerun()
+        with st.popover("⋮", help="Appearance, cache, and print options"):
+            st.markdown('<div class="menu-section-title">Appearance</div>', unsafe_allow_html=True)
+            light_label = "✓ Light Mode" if not is_dark else "Light Mode"
+            dark_label = "✓ Dark Mode" if is_dark else "Dark Mode"
 
-    with col_print:
-        if st.button("Print", key="btn_print", type="secondary", use_container_width=True):
-            components.html("<script>window.parent.print();</script>", height=0)
+            if st.button(light_label, key="btn_theme_light", use_container_width=True):
+                if is_dark:
+                    st.session_state["theme"] = "light"
+                    st.rerun()
+            if st.button(dark_label, key="btn_theme_dark", use_container_width=True):
+                if not is_dark:
+                    st.session_state["theme"] = "dark"
+                    st.rerun()
 
-    with col_cache:
-        if st.button("Clear Cache", key="btn_clear_cache", type="secondary", use_container_width=True):
-            st.session_state["confirm_clear_cache"] = True
+            st.markdown('<hr class="menu-divider">', unsafe_allow_html=True)
+            st.markdown('<div class="menu-section-title">Cache</div>', unsafe_allow_html=True)
+            if st.button("Clear Cache", key="btn_clear_cache", use_container_width=True):
+                st.session_state["confirm_clear_cache"] = True
+
+            st.markdown('<hr class="menu-divider">', unsafe_allow_html=True)
+            st.markdown('<div class="menu-section-title">Print</div>', unsafe_allow_html=True)
+            if st.button("Print Page", key="btn_print", use_container_width=True):
+                st.session_state["trigger_print"] = True
+                st.rerun()
+
+    if st.session_state.pop("trigger_print", False):
+        components.html("<script>window.parent.print();</script>", height=0)
 
     if st.session_state.get("confirm_clear_cache"):
         st.warning("Clear cached embeddings and reload local document index?")
-        c1, c2, _ = st.columns([1.2, 1, 5])
+        c1, c2, _ = st.columns([1.4, 1.1, 5.5])
         with c1:
-            if st.button("Confirm Clear", key="btn_confirm_cache"):
+            if st.button("Confirm Clear", key="btn_confirm_cache", use_container_width=True):
                 st.cache_data.clear()
                 clear_search_caches()
                 st.session_state.pop("confirm_clear_cache", None)
                 st.success("Search and application caches cleared.")
                 st.rerun()
         with c2:
-            if st.button("Cancel", key="btn_cancel_cache", type="secondary"):
+            if st.button("Cancel", key="btn_cancel_cache", use_container_width=True):
                 st.session_state.pop("confirm_clear_cache", None)
                 st.rerun()
 
@@ -139,13 +154,14 @@ def _render_top_toolbar() -> None:
 # ---------------------------------------------------------------------------
 
 def render_auth_page() -> None:
-    _, col2, _ = st.columns([1, 2, 1])
+    _, col2, _ = st.columns([1.15, 1.7, 1.15])
     with col2:
         st.markdown(
             """
-            <div style="text-align: center; margin-top: 2rem; margin-bottom: 1.75rem;">
-                <h1 style="font-size: 2rem; margin-bottom: 0.35rem;">Company Knowledge Portal</h1>
-                <p style="color: #94A3B8; font-size: 0.95rem;">
+            <div class="auth-hero">
+                <div class="auth-logo">KP</div>
+                <h1 class="auth-title">Company Knowledge Portal</h1>
+                <p class="auth-subtitle">
                     Sign in to search company handbooks, standards, and uploaded documents
                 </p>
             </div>
@@ -214,9 +230,15 @@ def render_auth_page() -> None:
 # ---------------------------------------------------------------------------
 
 def render_history_view(user: dict) -> None:
-    st.markdown("## Chat History")
-    st.caption("Your recent questions and grounded responses, ordered newest first.")
-    st.markdown("---")
+    st.markdown(
+        """
+        <div class="page-header">
+            <h1 class="page-title">Chat History</h1>
+            <div class="page-subtitle">Your recent questions and grounded responses, ordered newest first.</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     try:
         history = get_user_chat_history(user["user_id"], limit=50)
@@ -228,7 +250,10 @@ def render_history_view(user: dict) -> None:
         return
 
     if not history:
-        st.info("No query history recorded yet.")
+        st.markdown(
+            '<div class="empty-state">No query history recorded yet. Ask a question in Knowledge Assistant to get started.</div>',
+            unsafe_allow_html=True,
+        )
         return
 
     for item in history:
@@ -261,9 +286,15 @@ def render_history_view(user: dict) -> None:
 # ---------------------------------------------------------------------------
 
 def render_benchmark_view(user: dict) -> None:
-    st.markdown("## Benchmark Leaderboard")
-    st.caption("Evaluation metrics across all six retrieval configurations.")
-    st.markdown("---")
+    st.markdown(
+        """
+        <div class="page-header">
+            <h1 class="page-title">Benchmark Leaderboard</h1>
+            <div class="page-subtitle">Evaluation metrics across all six retrieval configurations.</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
     col1, col2, _ = st.columns([2, 2, 4])
     with col1:
@@ -309,7 +340,6 @@ def main() -> None:
     current_user = get_current_user()
 
     if not current_user:
-        _render_top_toolbar()
         render_auth_page()
         return
 
@@ -317,19 +347,26 @@ def main() -> None:
         st.markdown(
             """
             <div class="brand-header">
-                <div class="brand-title">Company Knowledge Portal</div>
-                <div class="brand-subtitle">Internal Documents & Search</div>
+                <div class="brand-mark">KP</div>
+                <div>
+                    <div class="brand-title">Company Knowledge Portal</div>
+                    <div class="brand-subtitle">Internal Documents & Search</div>
+                </div>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
+        initial = html.escape((current_user.get("username") or "U")[0].upper())
         st.markdown(
             f"""
             <div class="user-card">
-                <div style="font-weight: 600; font-size: 0.92rem;">{html.escape(current_user['username'])}</div>
-                <div style="font-size: 0.76rem; opacity: 0.8; margin-bottom: 0.45rem;">{html.escape(current_user.get('email', ''))}</div>
-                {role_badge(current_user['role'])}
+                <div class="user-avatar">{initial}</div>
+                <div class="user-meta">
+                    <div class="user-name">{html.escape(current_user['username'])}</div>
+                    <div class="user-email">{html.escape(current_user.get('email', ''))}</div>
+                    {role_badge(current_user['role'])}
+                </div>
             </div>
             """,
             unsafe_allow_html=True,
@@ -342,10 +379,17 @@ def main() -> None:
         if role == "Admin":
             nav_options.append("Administration")
 
-        selected_nav = st.radio("Navigation", nav_options, key="sidebar_nav")
+        st.markdown('<div class="sidebar-section-label">Workspace</div>', unsafe_allow_html=True)
+        selected_nav = st.radio(
+            "Navigation",
+            nav_options,
+            key="sidebar_nav",
+            label_visibility="collapsed",
+        )
 
-        st.markdown("---")
-        if st.button("Sign Out", type="secondary", use_container_width=True):
+        st.markdown('<hr class="sidebar-divider">', unsafe_allow_html=True)
+        st.markdown('<div class="sidebar-section-label">Session</div>', unsafe_allow_html=True)
+        if st.button("Sign Out", use_container_width=True):
             logout_user(current_user["user_id"])
             st.session_state.pop("token", None)
             st.session_state.pop("user", None)

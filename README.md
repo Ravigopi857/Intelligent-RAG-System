@@ -172,3 +172,4 @@ python run_ladder.py --config all
 - Store uploaded source files in cloud object storage (e.g., S3) for multi-instance deployments.
 - Wire LLM-as-a-judge **Ragas** evaluation (`ragas` is listed in `requirements.txt`) alongside `ranx`.
 - Persist Groq token usage per chat turn and add OCR support for scanned PDFs.
+
