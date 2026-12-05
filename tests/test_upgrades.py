@@ -108,3 +108,66 @@ def test_txt_and_pdf_ingestion_and_cache_roundtrip(tmp_path: Path):
     assert len(pdf_pages) == 1
     assert "wellness days" in pdf_pages[0].page_content
 
+
+def test_chunker_uses_offline_tiktoken_without_hf_cache():
+    import src.chunker as chunker
+
+    chunker.count_tokens.cache_clear()
+    with patch("src.chunker._get_tokenizer", return_value=None):
+        tokens = chunker.count_tokens("Render cloud deployment readiness check without local HF cache.")
+    assert tokens > 0
+    chunker.count_tokens.cache_clear()
+
+
+def test_qdrant_bm25_cache_recovery_and_rbac_isolation(tmp_path):
+    from unittest.mock import MagicMock
+    from langchain_core.documents import Document
+    import src.search as search
+
+    # Simulate ephemeral filesystem where data/uploads does not exist
+    empty_uploads = tmp_path / "missing_uploads"
+    base_doc = Document(
+        page_content="Standard company HR policy covers 24 annual leave days.",
+        metadata={"doc_id": "company-hr-policy", "chunk_id": "company-hr-policy-p1-c0", "page": 1},
+    )
+    qdrant_uploaded_private = Document(
+        page_content="Confidential Project Orion budget is $500k managed by Alice.",
+        metadata={"doc_id": "orion-user1", "chunk_id": "orion-user1-p1-c0", "page": 1, "source": "orion.pdf"},
+    )
+    qdrant_duplicate_base = Document(
+        page_content="Duplicate base chunk should be skipped.",
+        metadata={"doc_id": "company-hr-policy", "chunk_id": "company-hr-policy-p1-c0", "page": 1},
+    )
+
+    mock_col = MagicMock()
+    mock_col.find.return_value = [
+        {"doc_id": "orion-user1", "owner_id": "user1", "visibility": "private", "display_name": "orion.pdf"}
+    ]
+
+    with patch.object(search, "UPLOADS_DIR", empty_uploads), \
+         patch("src.document_loader.load_documents", return_value=[base_doc]), \
+         patch("src.chunker.chunk_documents", return_value=[base_doc]), \
+         patch("src.search.get_client", return_value=MagicMock()), \
+         patch("src.vector_store.scroll_all_chunks", return_value=[qdrant_uploaded_private, qdrant_duplicate_base]), \
+         patch("src.auth.database.get_document_metadata_col", return_value=mock_col):
+        search.init_chunk_cache()
+
+    all_chunks = search.get_all_chunks()
+    chunk_ids = [c.metadata["chunk_id"] for c in all_chunks]
+
+    # No duplicate base chunk; uploaded Qdrant chunk recovered with metadata
+    assert chunk_ids.count("company-hr-policy-p1-c0") == 1
+    assert "orion-user1-p1-c0" in chunk_ids
+    recovered = search.get_chunk("orion-user1-p1-c0")
+    assert recovered is not None
+    assert recovered.metadata["owner_id"] == "user1"
+    assert recovered.metadata["visibility"] == "private"
+
+    # RBAC isolation on BM25 search:
+    # Admin (None) and owner (accessible includes orion-user1) can retrieve it; Viewer cannot
+    admin_hits = search.bm25_search("Project Orion budget", k=4, accessible_doc_ids=None)
+    viewer_hits = search.bm25_search("Project Orion budget", k=4, accessible_doc_ids=["company-hr-policy"])
+    assert "orion-user1-p1-c0" in admin_hits
+    assert "orion-user1-p1-c0" not in viewer_hits
+
+

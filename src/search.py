@@ -65,7 +65,8 @@ def _cached_embed_query(query: str) -> Tuple[float, ...]:
 def init_chunk_cache(chunks: Optional[List[Document]] = None) -> None:
     """
     Initialize or reload in-memory chunk cache and reset BM25 indexes.
-    Loads data/raw and any user-uploaded files under data/uploads.
+    Loads data/raw, any local data/uploads, and hydrates missing uploaded chunks
+    from Qdrant Cloud payloads so BM25 works across ephemeral restarts.
     """
     global _BY_ID, _ALL_CHUNKS, _BM25_CACHE
     if chunks is None:
@@ -73,12 +74,15 @@ def init_chunk_cache(chunks: Optional[List[Document]] = None) -> None:
         from src.chunker import chunk_documents
         pages = load_documents("data/raw")
         chunks = chunk_documents(pages)
+        by_id: Dict[str, Document] = {
+            c.metadata["chunk_id"]: c for c in chunks if "chunk_id" in c.metadata
+        }
 
         if UPLOADS_DIR.exists():
             try:
+                import json
                 from src.document_loader import load_file
                 for meta_file in sorted(UPLOADS_DIR.glob("*.meta.json")):
-                    import json
                     meta = json.loads(meta_file.read_text(encoding="utf-8"))
                     src_file = UPLOADS_DIR / meta.get("stored_filename", "")
                     if src_file.exists():
@@ -87,17 +91,58 @@ def init_chunk_cache(chunks: Optional[List[Document]] = None) -> None:
                         doc_id = meta["doc_id"]
                         for idx, c in enumerate(up_chunks):
                             page = c.metadata.get("page", 1)
+                            cid = f"{doc_id}-p{page}-c{idx}"
+                            if cid in by_id:
+                                continue
                             c.metadata["doc_id"] = doc_id
                             c.metadata["source"] = meta.get("display_name", src_file.name)
                             c.metadata["owner_id"] = meta.get("owner_id", "")
                             c.metadata["visibility"] = meta.get("visibility", "private")
-                            c.metadata["chunk_id"] = f"{doc_id}-p{page}-c{idx}"
-                        chunks.extend(up_chunks)
+                            c.metadata["chunk_id"] = cid
+                            by_id[cid] = c
+                            chunks.append(c)
             except Exception as exc:
-                logger.warning("Could not load uploaded documents into cache: %s", exc)
+                logger.warning("Could not load local uploaded documents into cache: %s", exc)
+
+        # Hydrate any remaining chunks (e.g., uploaded docs on ephemeral servers) from Qdrant Cloud
+        try:
+            from src.vector_store import scroll_all_chunks
+            qdrant_docs = scroll_all_chunks(get_client(), QDRANT_COLLECTION)
+            missing_docs = [
+                d for d in qdrant_docs
+                if d.metadata.get("chunk_id") and d.metadata["chunk_id"] not in by_id
+            ]
+            if missing_docs:
+                # Enrich ownership/visibility from MongoDB document_metadata when available
+                meta_by_doc_id: Dict[str, Dict[str, Any]] = {}
+                try:
+                    from src.auth.database import get_document_metadata_col
+                    doc_ids = list({d.metadata.get("doc_id") for d in missing_docs if d.metadata.get("doc_id")})
+                    if doc_ids:
+                        for m in get_document_metadata_col().find(
+                            {"doc_id": {"$in": doc_ids}},
+                            {"doc_id": 1, "owner_id": 1, "visibility": 1, "display_name": 1},
+                        ):
+                            meta_by_doc_id[m["doc_id"]] = m
+                except Exception as meta_exc:
+                    logger.debug("Skipping MongoDB metadata enrichment during cache hydration: %s", meta_exc)
+
+                for d in missing_docs:
+                    cid = d.metadata["chunk_id"]
+                    did = d.metadata.get("doc_id", "")
+                    if did in meta_by_doc_id:
+                        d.metadata["owner_id"] = meta_by_doc_id[did].get("owner_id", "")
+                        d.metadata["visibility"] = meta_by_doc_id[did].get("visibility", "private")
+                        if meta_by_doc_id[did].get("display_name"):
+                            d.metadata["source"] = meta_by_doc_id[did]["display_name"]
+                    by_id[cid] = d
+                    chunks.append(d)
+                logger.info("Hydrated %d uploaded chunk(s) from Qdrant Cloud.", len(missing_docs))
+        except Exception as exc:
+            logger.warning("Qdrant chunk cache hydration skipped: %s", exc)
 
     _ALL_CHUNKS = chunks
-    _BY_ID = {c.metadata["chunk_id"]: c for c in chunks}
+    _BY_ID = {c.metadata["chunk_id"]: c for c in chunks if "chunk_id" in c.metadata}
     _BM25_CACHE.clear()
     logger.info("Initialized chunk cache with %d chunks.", len(_ALL_CHUNKS))
 

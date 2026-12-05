@@ -32,11 +32,27 @@ def _get_tokenizer():
     return _gemma_tokenizer if _gemma_tokenizer is not False else None
 
 
+_tiktoken_enc = None
+
+
+def _get_tiktoken_encoder():
+    """Load offline tiktoken encoder for clean Linux environments without HF cache."""
+    global _tiktoken_enc
+    if _tiktoken_enc is None:
+        try:
+            import tiktoken
+            _tiktoken_enc = tiktoken.get_encoding("cl100k_base")
+        except Exception as exc:
+            logger.debug("Could not load tiktoken encoder: %s", exc)
+            _tiktoken_enc = False
+    return _tiktoken_enc if _tiktoken_enc is not False else None
+
+
 @lru_cache(maxsize=20000)
 def count_tokens(text: str) -> int:
     """
-    Count tokens using the Google Gemma/Gemini tokenizer.
-    If unavailable, falls back to Gemini API count_tokens or heuristic.
+    Count tokens using the local Google Gemma/Gemini tokenizer if cached,
+    otherwise offline tiktoken (cl100k_base), or character heuristic.
     """
     if not text or not text.strip():
         return 0
@@ -45,17 +61,9 @@ def count_tokens(text: str) -> int:
     if tok is not None:
         return len(tok.encode(text, add_special_tokens=False))
 
-    # Fallback to Gemini API if available
-    try:
-        from google import genai
-        api_key = os.getenv("GEMINI_API_KEY")
-        if api_key:
-            client = genai.Client(api_key=api_key)
-            from src.config import GEMINI_LLM_MODEL
-            resp = client.models.count_tokens(model=GEMINI_LLM_MODEL, contents=text)
-            return resp.total_tokens
-    except Exception:
-        pass
+    enc = _get_tiktoken_encoder()
+    if enc is not None:
+        return len(enc.encode(text))
 
     # Heuristic fallback: ~4 characters per token for English text
     return max(1, len(text) // 4)

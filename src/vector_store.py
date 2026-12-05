@@ -385,6 +385,40 @@ def verify_ingestion(
     }
 
 
+def scroll_all_chunks(
+    client: QdrantClient,
+    collection_name: str = QDRANT_COLLECTION,
+    batch_size: int = 200,
+) -> List[Document]:
+    """
+    Scroll all stored chunk payloads from Qdrant Cloud as LangChain Documents.
+    Used to hydrate BM25 and citation caches on ephemeral filesystems (e.g., Render).
+    """
+    docs: List[Document] = []
+    offset = None
+
+    while True:
+        points, next_offset = client.scroll(
+            collection_name=collection_name,
+            limit=batch_size,
+            offset=offset,
+            with_payload=True,
+            with_vectors=False,
+        )
+        for pt in points:
+            payload = pt.payload or {}
+            text = payload.get("text", "")
+            cid = payload.get("chunk_id")
+            if text and cid:
+                meta = {k: v for k, v in payload.items() if k != "text"}
+                docs.append(Document(page_content=text, metadata=meta, id=cid))
+        if next_offset is None or not points:
+            break
+        offset = next_offset
+
+    return docs
+
+
 def save_manifest(
     chunks: List[Document],
     collection_name: str = QDRANT_COLLECTION,
